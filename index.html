@@ -392,6 +392,24 @@ function formatInstant(ms, zone='UTC'){
   if(!Number.isFinite(ms)) return 'unbekannt';
   return new Intl.DateTimeFormat('de-DE',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'}).format(new Date(ms))+(zone==='UTC'?' UTC':` (${zone})`);
 }
+// Der Abruf enthält den Vortag nur für die Drucktendenz kurz nach Mitternacht. Hier wird er
+// abgeschnitten; die letzten drei Druckwerte davor bleiben als pressureBefore erhalten.
+function splitPastDay(data){
+  const today=data.daily?.time?.[1], cut=data.hourly?.time?.indexOf(today) ?? -1;
+  if(!Number.isFinite(today) || cut<1) return data;
+  const from=(obj,n)=>Object.fromEntries(Object.entries(obj).map(([key,v])=>[key,Array.isArray(v)?v.slice(n):v]));
+  const pressure=data.hourly.pressure_msl_best_match || [];
+  return {...data,hourly:from(data.hourly,cut),daily:from(data.daily,1),
+    pressureBefore:data.hourly.time.slice(0,cut).map((epoch,k)=>({epoch,value:pressure[k]})).slice(-3)};
+}
+// Druckänderung über genau 3 h in hPa; null, wenn einer der beiden Werte fehlt.
+function pressureTrend(data,i){
+  const h=data.hourly, now=get(h,'pressure_msl','best_match',i);
+  if(now===null) return null;
+  const target=h.epoch[i]-3*3600, k=h.epoch.indexOf(target);
+  const before=k>=0 ? get(h,'pressure_msl','best_match',k) : data.pressureBefore?.find(p=>p.epoch===target)?.value;
+  return Number.isFinite(before) ? Math.round((now-before)*10)/10 : null;
+}
 function prepareForecast(data){
   if(!data.hourly?.time?.length || !data.hourly.time.every(Number.isFinite)) throw Error('Keine gültige Prognose-Zeitachse');
   const zone=data.timezone || 'UTC';
@@ -421,7 +439,7 @@ function parseTarget(latText, lonText, heightText){
 function forecastURL(o){
   const params=new URLSearchParams({latitude:o.lat,longitude:o.lon,timezone:'auto',timeformat:'unixtime',
     hourly:HOURLY_VARS.join(','),daily:'temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max,weather_code',
-    models:MODELS.map(m=>m.id).join(','),forecast_days:6});
+    models:MODELS.map(m=>m.id).join(','),forecast_days:6,past_days:1});
   if(Number.isFinite(o.elevation)) params.set('elevation',o.elevation);
   return 'https://api.open-meteo.com/v1/forecast?'+params;
 }
@@ -574,7 +592,7 @@ async function loadWeather(o){
   $('#datastatus').textContent = 'Lade Daten …';
   const metaPromise=loadModelMetadata();
   try{
-    const data=prepareForecast(await fetchJSON(forecastURL(o)));
+    const data=prepareForecast(splitPastDay(await fetchJSON(forecastURL(o))));
     if(request!==weatherRequest)return;
     const loaded=Date.now();
     lastData={data,place:o,loaded,meta:null,extras:{},displayIndex:currentIndex(data.hourly)};
@@ -631,8 +649,7 @@ function render(data, o, loaded=Date.now(), meta=null){
   const rh  = get(h,'relative_humidity_2m',ref,i);
   const code= get(h,'weather_code',ref,i);
   const pmsl= get(h,'pressure_msl',ref,i);                                 // Luftdruck auf Meereshöhe (NN), hPa
-  const pPrev= get(h,'pressure_msl',ref,Math.max(0,i-3));
-  const pTrend = (pmsl!=null && pPrev!=null) ? Math.round((pmsl-pPrev)*10)/10 : null;  // Tendenz über 3 h
+  const pTrend = pressureTrend(data,i);  // Tendenz über 3 h
   const pArrow = pTrend==null ? '' :
     pTrend>=1   ? '<span style="color:var(--ok)">↗</span>' :
     pTrend<=-1  ? '<span style="color:var(--warn)">↘</span>' :
@@ -790,7 +807,7 @@ function renderFreezing(h, i, elev){
   let snowTxt='';
   if(mean!=null){
     const snow = Math.max(0, mean - 250);
-    snowTxt = `<div class="rel" style="margin-top:7px"><span class="muted">Schneefallgrenze</span> <b style="color:var(--ice2)">≈ ${snow.toLocaleString('de-DE')} m</b> <span class="muted" style="font-size:12px">(Schätzung, −250 m)</span></div>`;
+    snowTxt = `<div class="rel" style="margin-top:7px"><span class="muted">Schneefallgrenze</span> <b style="color:var(--ice2)">≈ ${snow.toLocaleString('de-DE')} m</b> <span class="muted" style="font-size:12px">(Schätzung, −250 m; bei kräftigem Niederschlag auch deutlich tiefer)</span></div>`;
   }
 
   card.innerHTML = `

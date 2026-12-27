@@ -16,7 +16,10 @@ Schlichte, schnelle **PWA** fürs alpine Bergwetter mit **Modellvergleich**, **N
   0,2 mm/h oder Niederschlags-Wettercode. Wind und Böen fließen nicht in die Bewertung ein.
   Übereinstimmung ist keine Garantie für Vorhersagequalität; Modelle sind nicht zwingend unabhängig.
 - **Schneefallgrenze:** grobe Schätzung aus Null-Grad-Grenze minus 250 m.
+  Bei kräftigem Niederschlag kann sie deutlich tiefer liegen, das steht auch auf der Karte.
   Nur bei Niederschlag relevant; keine sichere Aussage zur Niederschlagsart am Standort.
+- **Drucktendenz:** Änderung über genau drei Stunden. Der Abruf lädt dafür den Vortag mit
+  (`past_days=1`); angezeigt wird er nicht. Fehlt ein Wert, erscheint kein Pfeil.
 - **Wind & Windchill:** 10-m-Wind, Böen, Kompass, Beaufort und gefühlte Temperatur.
 - **48-h-Verlauf** mit antippbaren Stundendetails und **6-Tage-Trend** (Best-Match).
 - **Zielpunkt und Zielhöhe:** WGS84-Koordinaten und Höhe manuell eingeben oder aus
